@@ -216,6 +216,24 @@ export function createRenderer(canvas) {
     }
   }
 
+  // Warning chevrons above a diver: it is the one rogue that angles at the
+  // ship, so it is marked before it arrives — the player reads the threat
+  // and the death that follows it has a visible cause.
+  function drawDiverWarning(e, elapsed) {
+    const cx = e.x + e.width / 2;
+    context.strokeStyle = PALETTE.danger;
+    context.lineWidth = 3;
+    context.globalAlpha = 0.6 + 0.4 * Math.sin(elapsed * 9);
+    for (const dy of [-40, -52]) {
+      context.beginPath();
+      context.moveTo(cx - 10, e.y + dy);
+      context.lineTo(cx, e.y + dy + 8);
+      context.lineTo(cx + 10, e.y + dy);
+      context.stroke();
+    }
+    context.globalAlpha = 1;
+  }
+
   function drawEnemy(e, elapsed) {
     const cx = e.x + e.width / 2;
     const cy = e.y + e.height / 2;
@@ -252,6 +270,7 @@ export function createRenderer(canvas) {
       context.arc(cx, cy, 4, 0, Math.PI * 2);
       context.fill();
     } else if (e.kind === KIND_DIVER) {
+      drawDiverWarning(e, elapsed);
       // Comet: bright head, trailing tail pointing back up.
       context.fillStyle = flash ? '#ffffff' : PALETTE.diver;
       context.beginPath();

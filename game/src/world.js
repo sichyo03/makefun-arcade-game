@@ -183,6 +183,25 @@ export function createWorld(random) {
     return e;
   }
 
+  // A carrier never travels alone: two drifter escorts flank it at its own
+  // speed, so the wave-5 fight reads as a formation to break apart — shoot
+  // the guards, graze between them, or commit to the barge — not a lone
+  // wide target. The escorts are bonus guards: they do not count against
+  // the wave's spawn total, but the wave does not clear until they fall.
+  function spawnCarrierEscort(carrier) {
+    const driftWidth = ENEMY[KIND_DRIFT].width;
+    const gap = 24;
+    const leftX = Math.max(2, carrier.x - gap - driftWidth);
+    const rightX = Math.min(FIELD.width - driftWidth - 2, carrier.x + carrier.width + gap);
+    for (const x of [leftX, rightX]) {
+      const escort = spawnEnemy(KIND_DRIFT, x, carrier.y + 12);
+      if (escort) {
+        escort.vx = carrier.vx;
+        escort.vy = carrier.vy;
+      }
+    }
+  }
+
   function spawnShard(x, y) {
     const s = free(shards);
     if (!s) return;
@@ -310,8 +329,10 @@ export function createWorld(random) {
     if (state.waveLeft > 0) {
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0) {
-        spawnEnemy(nextKind());
+        const kind = nextKind();
+        const spawned = spawnEnemy(kind);
         state.waveLeft -= 1;
+        if (kind === KIND_CARRIER && spawned) spawnCarrierEscort(spawned);
         state.spawnTimer += WAVE.spawnInterval * range(random, 0.7, 1.25);
       }
     } else if (!harmless && !state.over && !enemies.some((e) => e.active)) {
