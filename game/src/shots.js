@@ -12,6 +12,16 @@ const START_SECONDS = 4;
 const PLAY_SECONDS = 90; // cap; the scene stops earlier at the first busy frame
 const WAVE_SECONDS = 240; // long enough to reach the wave-5 carrier
 const END_LIMIT_SECONDS = 600;
+/**
+ * The stored best every staged scene shows. In the real game the best is
+ * read from storage at boot and only rewritten at game over (readBest /
+ * saveBest in main.js), so during a run the HUD's BEST is a previous run's
+ * score to chase — never a copy of the score beside it. The scenes stage
+ * that returning player: one stored best across all four stills, higher
+ * than the staged run's final score, so BEST proves the persistence
+ * system instead of duplicating SCORE in every frame.
+ */
+const STAGED_BEST = 24750;
 /** How far ahead, in seconds, the pilot projects rogue paths before choosing a move. */
 const HORIZON = 0.9;
 const SAMPLE = 1 / 30;
@@ -209,7 +219,7 @@ export function stageShot(name, world) {
     // the title still. Park it a little higher for the title shot so the
     // whole ship reads below the panel; the action scenes are untouched.
     world.state.ship.y = 628;
-    return { screen: SCREEN_TITLE, best: 0 };
+    return { screen: SCREEN_TITLE, best: STAGED_BEST };
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : name === 'wave' ? WAVE_SECONDS : PLAY_SECONDS;
   const grazeMode = name === 'play' || name === 'wave' || name === 'end';
@@ -336,5 +346,5 @@ export function stageShot(name, world) {
     }
   }
   const over = world.state.over;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: STAGED_BEST };
 }
