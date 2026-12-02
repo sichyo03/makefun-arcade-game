@@ -246,8 +246,38 @@ export function stageShot(name, world) {
       // still fully above it (spawning) or fully below it in the field.
       const cleanTop = s.enemies.every((e) => !e.active || e.y + e.height <= FIELD.hudHeight || e.y >= 90);
       const shipDrawn = s.ship.invulnerable === 0;
-      if (s.elapsed > 16 && rogues >= 6 && kinds >= 4 && loot >= 1 && bullets >= 4 && s.multiplier >= 1.4 && grazeShown && powerActive && spreadWide && cleanTop && shipDrawn) break;
-      if (s.elapsed > 16 && rogues >= 6 && kinds >= 3 && loot >= 1 && bullets >= 1 && s.multiplier >= 1.4 && grazeShown && powerActive) break;
+      // The hero frame is read large and first, so its first tier also
+      // asks for the telegraph and the daylight the other bars cannot
+      // see: a diver low enough that its warning chevrons clear the HUD
+      // (drawn 52 px above it, so its top must sit at y122 or lower),
+      // daylight between the ship and the nearest rogue (a graze
+      // registers a few pixels clear of a collision, so the first
+      // bar-satisfying frame is usually the graze instant, sprites
+      // merged at thumbnail size — which reads as a hit, not a near
+      // miss; the multiplier decays at 0.08/s, so a frame half a second
+      // later still shows it raised with the sprites apart), every
+      // sprite in its true colour (none mid hit-flash), and a rogue in
+      // each third of the field. Later tiers drop these asks, then the
+      // composition, then the power-up, so the scene still ends on a
+      // varied busy frame rather than the time cap.
+      const diverChevron = visible.some((e) => e.kind === 2 && e.y - 52 >= FIELD.hudHeight + 6);
+      const noFlash = s.enemies.every((e) => !e.active || e.flash === 0);
+      const eachThird = centres.some((x) => x < 427) && centres.some((x) => x >= 427 && x <= 853) && centres.some((x) => x > 853);
+      let shipGap = Infinity;
+      for (const e of s.enemies) {
+        if (!e.active) continue;
+        const dx = Math.max(e.x - (s.ship.x + s.ship.width), s.ship.x - (e.x + e.width));
+        const dy = Math.max(e.y - (s.ship.y + s.ship.height), s.ship.y - (e.y + e.height));
+        const gap = (dx > 0 || dy > 0) ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy);
+        if (gap < shipGap) shipGap = gap;
+      }
+      // First tier asks for the multiplier chained past ×2 — risk scoring
+      // paying over a run, not a single skim; the ×1.4 tiers wait until
+      // 65 s so the pilot gets time to chain grazes before stopping.
+      if (s.elapsed > 16 && rogues >= 6 && kinds >= 4 && loot >= 1 && bullets >= 4 && s.multiplier >= 2.0 && grazeShown && powerActive && spreadWide && cleanTop && shipDrawn && diverChevron && noFlash && eachThird && shipGap >= 28) break;
+      if (s.elapsed > 60 && rogues >= 6 && kinds >= 4 && loot >= 1 && bullets >= 4 && s.multiplier >= 2.0 && grazeShown && powerActive && spreadWide && cleanTop && shipDrawn) break;
+      if (s.elapsed > 65 && rogues >= 6 && kinds >= 4 && loot >= 1 && bullets >= 4 && s.multiplier >= 1.4 && grazeShown && powerActive && spreadWide && cleanTop && shipDrawn) break;
+      if (s.elapsed > 70 && rogues >= 6 && kinds >= 3 && loot >= 1 && bullets >= 1 && s.multiplier >= 1.4 && grazeShown && powerActive) break;
       if (s.elapsed > 75 && rogues >= 5 && kinds >= 3 && loot >= 1 && s.multiplier >= 1.3) break;
     }
     if (name === 'wave') {
@@ -261,18 +291,40 @@ export function stageShot(name, world) {
       // tier also asks for the graze multiplier visibly raised (×1.4 in
       // the HUD): the cover and the game-over panel prove risk scoring,
       // so a carrier frame at ×1.0 reads as if the system switches off
-      // for the boss fight. Later fallbacks ease the multiplier, then
-      // drop the shield, so the scene still ends on a carrier frame
-      // rather than the time cap.
+      // for the boss fight. Every tier also asks for daylight between
+      // the ship and the nearest rogue: a graze registers a few pixels
+      // clear of a collision, so the first frame that satisfies the
+      // other bars is usually the graze instant itself, ship sprite
+      // merged with the rogue's at thumbnail size — which reads as a
+      // hit in progress, not a near miss. The multiplier decays slowly
+      // (0.08/s), so a frame half a second after the graze still shows
+      // it raised with the sprites apart. The clearest tier also asks
+      // for bullets mid-field, not only at the HUD edge, so the weapon
+      // reads as firing. Later fallbacks ease the gap, then the
+      // multiplier, then the shield, so the scene still ends on a
+      // carrier frame rather than the time cap.
       const visible = s.enemies.filter((e) => e.active && e.y > 70);
       const carrier = visible.find((e) => e.kind === 4);
       if (s.wave >= 5 && carrier) {
         const kinds = new Set(visible.map((e) => e.kind)).size;
         const loot = s.shards.filter((e) => e.active).length + s.powers.filter((e) => e.active).length;
         const bullets = s.bullets.filter((b) => b.active).length;
+        const midBullets = s.bullets.filter((b) => b.active && b.y >= 120 && b.y <= 600).length;
+        // Sprite daylight: the AABB gap to the closest active rogue
+        // (negative only on overlap, which the collision rule prevents
+        // outside invulnerability — and framed already excludes that).
+        let shipGap = Infinity;
+        for (const e of s.enemies) {
+          if (!e.active) continue;
+          const dx = Math.max(e.x - (s.ship.x + s.ship.width), s.ship.x - (e.x + e.width));
+          const dy = Math.max(e.y - (s.ship.y + s.ship.height), s.ship.y - (e.y + e.height));
+          const gap = (dx > 0 || dy > 0) ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy);
+          if (gap < shipGap) shipGap = gap;
+        }
         const framed = carrier.y >= 120 && carrier.y <= 320 && carrier.flash === 0 && s.ship.invulnerable === 0;
-        if (framed && s.ship.weapon !== 0 && s.ship.shield && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.4) break;
-        if (s.elapsed > 120 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.25) break;
+        if (framed && s.ship.weapon !== 0 && s.ship.shield && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.4 && shipGap >= 24) break;
+        if (s.elapsed > 120 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && midBullets >= 3 && loot >= 1 && s.multiplier >= 1.25 && shipGap >= 28) break;
+        if (s.elapsed > 150 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.25 && shipGap >= 20) break;
         if (s.elapsed > 180 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
         if (s.elapsed > 200 && carrier.y > 80) break;
       }

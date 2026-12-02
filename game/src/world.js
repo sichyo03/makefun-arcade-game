@@ -67,6 +67,7 @@ export function createWorld(random) {
     score: 0, lives: LIVES, wave: 0, elapsed: 0,
     kills: 0, grazes: 0, multiplier: 1,
     waveLeft: 0, spawnTimer: 0, bannerTimer: 0, bannerText: '',
+    hitFlash: 0, // 1 at the moment of a hit, fading to 0 — the death-cause flash
     over: false,
   };
 
@@ -89,6 +90,7 @@ export function createWorld(random) {
     state.kills = 0;
     state.grazes = 0;
     state.multiplier = 1;
+    state.hitFlash = 0;
     state.over = false;
     startWave(1);
   }
@@ -262,6 +264,9 @@ export function createWorld(random) {
   }
 
   function hitShip(events) {
+    // Every hit flashes the screen edges red (drawHitVignette), so the
+    // cause of a lost life — and of the final death — is never a mystery.
+    state.hitFlash = 1;
     if (ship.shield) {
       ship.shield = false;
       ship.invulnerable = SHIP.invulnerable;
@@ -276,6 +281,7 @@ export function createWorld(random) {
     ship.rapidTimer = 0;
     ship.invulnerable = SHIP.invulnerable;
     burst(centre(ship).x, centre(ship).y, 20, 6);
+    addFloater(centre(ship).x, ship.y - 40, 'HIT!'); // above the GRAZE line, so both read
     if (state.lives <= 0) {
       state.over = true;
       return events | EVENT_HIT | EVENT_OVER;
@@ -292,6 +298,7 @@ export function createWorld(random) {
     let events = 0;
     state.elapsed += dt;
     if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+    if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt * 1.4);
 
     // --- the ship ---
     if (!harmless && !state.over) {

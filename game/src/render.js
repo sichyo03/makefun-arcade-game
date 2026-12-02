@@ -74,6 +74,46 @@ export function createRenderer(canvas) {
     context.fillText(value, x, y);
   }
 
+  // Neon glow: every sprite carries a soft halo in its own colour, so the
+  // nearest threat stays the brightest thing on screen even when the frame
+  // is shrunk to a thumbnail. The halo is drawn with the sprite and cleared
+  // straight after — backdrop, HUD text and panels stay crisp and unlit.
+  function glow(color, blur) {
+    context.shadowColor = color;
+    context.shadowBlur = blur;
+  }
+  function noGlow() {
+    context.shadowBlur = 0;
+  }
+
+  // The arena edge: a thin luminous border just inside the playfield, so
+  // the one screen reads as a bounded arena the ship is shepherding, not
+  // an open starfield. Corner brackets mark where the field ends.
+  function drawArenaBorder() {
+    const top = FIELD.hudHeight + 6;
+    const left = 6;
+    const right = FIELD.width - 6;
+    const bottom = FIELD.height - 6;
+    context.save();
+    context.strokeStyle = PALETTE.shield;
+    context.globalAlpha = 0.32;
+    context.lineWidth = 2;
+    glow(PALETTE.shield, 6);
+    context.strokeRect(left, top, right - left, bottom - top);
+    context.globalAlpha = 0.7;
+    context.lineWidth = 3;
+    const c = 22;
+    for (const [x, y, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
+      context.beginPath();
+      context.moveTo(x + dx * c, y);
+      context.lineTo(x, y);
+      context.lineTo(x, y + dy * c);
+      context.stroke();
+    }
+    context.restore();
+    noGlow();
+  }
+
   function drawBackdrop(elapsed) {
     const grad = context.createLinearGradient(0, 0, 0, FIELD.height);
     grad.addColorStop(0, PALETTE.sky);
@@ -179,6 +219,7 @@ export function createRenderer(canvas) {
     const cy = ship.y + ship.height / 2;
     // Engine flame.
     const flicker = 8 + Math.sin(elapsed * 40) * 3;
+    glow(PALETTE.engine, 10);
     context.fillStyle = PALETTE.engine;
     context.beginPath();
     context.moveTo(cx - 7, ship.y + ship.height);
@@ -186,7 +227,9 @@ export function createRenderer(canvas) {
     context.lineTo(cx + 7, ship.y + ship.height);
     context.closePath();
     context.fill();
+    noGlow();
     // Hull: a sleek arrow with swept wings.
+    glow(PALETTE.ship, 12);
     context.fillStyle = PALETTE.ship;
     context.beginPath();
     context.moveTo(cx, ship.y);
@@ -198,6 +241,7 @@ export function createRenderer(canvas) {
     context.lineTo(cx - 9, ship.y + 20);
     context.closePath();
     context.fill();
+    noGlow();
     context.strokeStyle = PALETTE.shipDark;
     context.lineWidth = 2;
     context.stroke();
@@ -206,6 +250,7 @@ export function createRenderer(canvas) {
     context.ellipse(cx, cy - 2, 6, 11, 0, 0, Math.PI * 2);
     context.fill();
     if (ship.shield) {
+      glow(PALETTE.shield, 10);
       context.strokeStyle = PALETTE.shield;
       context.lineWidth = 3;
       context.globalAlpha = 0.75 + 0.25 * Math.sin(elapsed * 6);
@@ -213,6 +258,7 @@ export function createRenderer(canvas) {
       context.arc(cx, cy, 34, 0, Math.PI * 2);
       context.stroke();
       context.globalAlpha = 1;
+      noGlow();
     }
   }
 
@@ -221,6 +267,7 @@ export function createRenderer(canvas) {
   // and the death that follows it has a visible cause.
   function drawDiverWarning(e, elapsed) {
     const cx = e.x + e.width / 2;
+    glow(PALETTE.danger, 8);
     context.strokeStyle = PALETTE.danger;
     context.lineWidth = 3;
     context.globalAlpha = 0.6 + 0.4 * Math.sin(elapsed * 9);
@@ -232,6 +279,15 @@ export function createRenderer(canvas) {
       context.stroke();
     }
     context.globalAlpha = 1;
+    noGlow();
+  }
+
+  // A rogue that has just been hit keeps its true colour under a white
+  // rim and halo for the flash beat, so the threat stays identifiable in
+  // the very frame it is hit. A full-white fill reads as an unknown blob
+  // at thumbnail size and hides which rogue is nearest.
+  function hitRim(flash, dark) {
+    return flash ? '#ffffff' : dark;
   }
 
   function drawEnemy(e, elapsed) {
@@ -239,7 +295,8 @@ export function createRenderer(canvas) {
     const cy = e.y + e.height / 2;
     const flash = e.flash > 0;
     if (e.kind === KIND_DRIFT) {
-      context.fillStyle = flash ? '#ffffff' : PALETTE.drift;
+      glow(flash ? '#ffffff' : PALETTE.drift, flash ? 14 : 10);
+      context.fillStyle = PALETTE.drift;
       context.beginPath();
       for (let i = 0; i < 5; i += 1) {
         const a = (i / 5) * Math.PI * 2 + e.age * 0.6;
@@ -250,11 +307,13 @@ export function createRenderer(canvas) {
       }
       context.closePath();
       context.fill();
-      context.strokeStyle = '#3d2b1a';
-      context.lineWidth = 2;
+      noGlow();
+      context.strokeStyle = hitRim(flash, '#3d2b1a');
+      context.lineWidth = flash ? 3 : 2;
       context.stroke();
     } else if (e.kind === KIND_WEAVER) {
-      context.fillStyle = flash ? '#ffffff' : PALETTE.weaver;
+      glow(flash ? '#ffffff' : PALETTE.weaver, flash ? 16 : 12);
+      context.fillStyle = PALETTE.weaver;
       context.beginPath();
       context.moveTo(cx, e.y);
       context.lineTo(e.x + e.width, cy);
@@ -262,8 +321,9 @@ export function createRenderer(canvas) {
       context.lineTo(e.x, cy);
       context.closePath();
       context.fill();
-      context.strokeStyle = '#7a145f';
-      context.lineWidth = 2;
+      noGlow();
+      context.strokeStyle = hitRim(flash, '#7a145f');
+      context.lineWidth = flash ? 3 : 2;
       context.stroke();
       context.fillStyle = '#ffffff';
       context.beginPath();
@@ -272,7 +332,8 @@ export function createRenderer(canvas) {
     } else if (e.kind === KIND_DIVER) {
       drawDiverWarning(e, elapsed);
       // Comet: bright head, trailing tail pointing back up.
-      context.fillStyle = flash ? '#ffffff' : PALETTE.diver;
+      glow(flash ? '#ffffff' : PALETTE.diver, flash ? 16 : 12);
+      context.fillStyle = PALETTE.diver;
       context.beginPath();
       context.moveTo(cx - 8, e.y);
       context.lineTo(cx, e.y - 26 - Math.sin(elapsed * 30 + cx) * 5);
@@ -285,20 +346,23 @@ export function createRenderer(canvas) {
       context.lineTo(e.x + e.width, e.y + 8);
       context.closePath();
       context.fill();
-      context.strokeStyle = '#8a3d14';
-      context.lineWidth = 2;
+      noGlow();
+      context.strokeStyle = hitRim(flash, '#8a3d14');
+      context.lineWidth = flash ? 3 : 2;
       context.stroke();
       context.fillStyle = '#fff3e0';
       context.beginPath();
       context.arc(cx, e.y + 16, 6, 0, Math.PI * 2);
       context.fill();
     } else if (e.kind === KIND_SPLITTER) {
-      context.fillStyle = flash ? '#ffffff' : PALETTE.splitter;
+      glow(flash ? '#ffffff' : PALETTE.splitter, flash ? 16 : 12);
+      context.fillStyle = PALETTE.splitter;
       context.beginPath();
       context.arc(cx, cy, e.width / 2, 0, Math.PI * 2);
       context.fill();
-      context.strokeStyle = '#4a3d99';
-      context.lineWidth = 3;
+      noGlow();
+      context.strokeStyle = hitRim(flash, '#4a3d99');
+      context.lineWidth = flash ? 4 : 3;
       context.stroke();
       context.strokeStyle = '#4a3d99';
       context.lineWidth = 3;
@@ -311,7 +375,8 @@ export function createRenderer(canvas) {
       context.lineTo(cx + 18, cy + 22);
       context.stroke();
     } else if (e.kind === KIND_CARRIER) {
-      context.fillStyle = flash ? '#ffffff' : PALETTE.carrier;
+      glow(flash ? '#ffffff' : PALETTE.carrier, flash ? 18 : 14);
+      context.fillStyle = PALETTE.carrier;
       context.beginPath();
       context.moveTo(e.x + 18, e.y);
       context.lineTo(e.x + e.width - 18, e.y);
@@ -321,8 +386,9 @@ export function createRenderer(canvas) {
       context.lineTo(e.x, cy);
       context.closePath();
       context.fill();
-      context.strokeStyle = '#7a1f2b';
-      context.lineWidth = 3;
+      noGlow();
+      context.strokeStyle = hitRim(flash, '#7a1f2b');
+      context.lineWidth = flash ? 4 : 3;
       context.stroke();
       context.fillStyle = '#7a1f2b';
       context.fillRect(e.x + 30, cy - 12, e.width - 60, 24);
@@ -340,8 +406,28 @@ export function createRenderer(canvas) {
     }
   }
 
+  // The hit flash: red edges closing in for a beat after every hit, so a
+  // lost life (and the final death) always has a visible cause. The centre
+  // stays clear — the player still sees the rogue that got them.
+  function drawHitVignette(state) {
+    if (state.hitFlash <= 0) return;
+    const alpha = state.hitFlash * 0.55;
+    const grad = context.createRadialGradient(
+      FIELD.width / 2, FIELD.height / 2, FIELD.height * 0.35,
+      FIELD.width / 2, FIELD.height / 2, FIELD.width * 0.62,
+    );
+    grad.addColorStop(0, 'rgba(255,60,80,0)');
+    grad.addColorStop(1, `rgba(255,60,80,${alpha.toFixed(3)})`);
+    context.fillStyle = grad;
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    context.strokeStyle = `rgba(255,60,80,${(alpha * 0.9).toFixed(3)})`;
+    context.lineWidth = 6;
+    context.strokeRect(3, 3, FIELD.width - 6, FIELD.height - 6);
+  }
+
   function drawField(state) {
     drawBackdrop(state.elapsed);
+    drawArenaBorder();
     for (const s of state.shards) {
       if (!s.active) continue;
       const cx = s.x + s.width / 2;
@@ -349,6 +435,7 @@ export function createRenderer(canvas) {
       context.save();
       context.translate(cx, cy);
       context.rotate(s.spin);
+      glow(PALETTE.shard, 8);
       context.fillStyle = PALETTE.shard;
       context.beginPath();
       context.moveTo(0, -8);
@@ -358,15 +445,18 @@ export function createRenderer(canvas) {
       context.closePath();
       context.fill();
       context.restore();
+      noGlow();
     }
     for (const p of state.powers) {
       if (!p.active) continue;
       const cx = p.x + p.width / 2;
       const cy = p.y + p.height / 2;
+      glow(PALETTE.power, 10);
       context.fillStyle = PALETTE.power;
       context.beginPath();
       context.arc(cx, cy, 15, 0, Math.PI * 2);
       context.fill();
+      noGlow();
       context.strokeStyle = '#0c3d1e';
       context.lineWidth = 2;
       context.stroke();
@@ -375,11 +465,13 @@ export function createRenderer(canvas) {
       text(letter, cx, cy + 1, 19, '#06301a', 'center', 800);
     }
     for (const e of state.enemies) if (e.active) drawEnemy(e, state.elapsed);
+    glow(PALETTE.bullet, 8);
     context.fillStyle = PALETTE.bullet;
     for (const b of state.bullets) {
       if (!b.active) continue;
       context.fillRect(b.x, b.y, b.width, b.height);
     }
+    noGlow();
     const tones = [PALETTE.drift, PALETTE.weaver, PALETTE.diver, PALETTE.splitter, PALETTE.carrier, PALETTE.shield, PALETTE.danger];
     for (const p of state.particles) {
       if (!p.active) continue;
@@ -392,11 +484,13 @@ export function createRenderer(canvas) {
     context.globalAlpha = 1;
     if (!state.over) drawShip(state.ship, state.elapsed);
     context.textBaseline = 'middle';
+    glow(PALETTE.gold, 6);
     for (const f of state.floaters) {
       if (!f.active) continue;
       context.globalAlpha = Math.min(1, f.life * 1.6);
       text(f.text, f.x, f.y, 19, PALETTE.gold, 'center', 700);
     }
+    noGlow();
     context.globalAlpha = 1;
   }
 
@@ -484,6 +578,7 @@ export function createRenderer(canvas) {
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     drawField(state);
+    drawHitVignette(state);
     if (screen === SCREEN_TITLE) {
       TITLE_LINES[5] = bestLabel(best);
       drawPanel('COMET SHEPHERD', TITLE_LINES, 'Press SPACE or click to launch');
