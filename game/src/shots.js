@@ -204,6 +204,11 @@ export function stageShot(name, world) {
   world.reset();
   if (name !== 'play' && name !== 'wave' && name !== 'end') {
     for (let i = 0; i < START_SECONDS / STEP; i += 1) world.step(STEP, { x: 0, y: 0, fire: false, pointer: null }, true);
+    // The ship spawns at the very bottom of its range, where its engine
+    // flame crosses the arena's bottom edge and is cut by the frame in
+    // the title still. Park it a little higher for the title shot so the
+    // whole ship reads below the panel; the action scenes are untouched.
+    world.state.ship.y = 628;
     return { screen: SCREEN_TITLE, best: 0 };
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : name === 'wave' ? WAVE_SECONDS : PLAY_SECONDS;

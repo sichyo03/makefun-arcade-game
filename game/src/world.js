@@ -68,6 +68,7 @@ export function createWorld(random) {
     kills: 0, grazes: 0, multiplier: 1,
     waveLeft: 0, spawnTimer: 0, bannerTimer: 0, bannerText: '',
     hitFlash: 0, // 1 at the moment of a hit, fading to 0 — the death-cause flash
+    downBy: -1, // kind of rogue that took the last life, named on the game-over panel
     over: false,
   };
 
@@ -91,6 +92,7 @@ export function createWorld(random) {
     state.grazes = 0;
     state.multiplier = 1;
     state.hitFlash = 0;
+    state.downBy = -1;
     state.over = false;
     startWave(1);
   }
@@ -263,9 +265,12 @@ export function createWorld(random) {
     return events | EVENT_KILL;
   }
 
-  function hitShip(events) {
+  function hitShip(events, kind) {
     // Every hit flashes the screen edges red (drawHitVignette), so the
     // cause of a lost life — and of the final death — is never a mystery.
+    // A hull hit also remembers which rogue landed it (downBy), so the
+    // game-over panel can name the killer instead of leaving the player
+    // to guess which sprite got through.
     state.hitFlash = 1;
     if (ship.shield) {
       ship.shield = false;
@@ -274,6 +279,7 @@ export function createWorld(random) {
       addFloater(centre(ship).x, ship.y - 14, 'SHIELD DOWN');
       return events | EVENT_HIT;
     }
+    state.downBy = kind;
     state.lives -= 1;
     state.multiplier = 1;
     ship.weapon = WEAPON_SINGLE;
@@ -401,7 +407,7 @@ export function createWorld(random) {
       if (ship.invulnerable === 0 && overlaps(e, ship)) {
         e.active = false;
         burst(ec.x, ec.y, 10, e.kind);
-        events = hitShip(events);
+        events = hitShip(events, e.kind);
         if (state.over) break;
       }
     }
