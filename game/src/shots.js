@@ -207,9 +207,15 @@ export function stageShot(name, world) {
     return { screen: SCREEN_TITLE, best: 0 };
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : name === 'wave' ? WAVE_SECONDS : PLAY_SECONDS;
-  const careless = name === 'end';
-  const grazeMode = name === 'play' || name === 'wave';
+  const grazeMode = name === 'play' || name === 'wave' || name === 'end';
   for (let i = 0; i < limit / STEP; i += 1) {
+    // The game-over scene must prove the risk system over a whole run, not
+    // contradict it: the pilot grazes like a score-chaser until the graze
+    // total is in double figures (or a long run has passed), then stops
+    // dodging and dies the way a hurried player does. A careless-from-the-
+    // start pilot reached wave 8 with GRAZES 1, which read in the stills as
+    // if the multiplier the cover shows never happens in play.
+    const careless = name === 'end' && (world.state.grazes >= 10 || world.state.elapsed > 300);
     if (world.step(STEP, autopilot(world.state, careless, grazeMode), false) & EVENT_OVER) break;
     const s = world.state;
     if (name === 'play') {
@@ -218,7 +224,12 @@ export function stageShot(name, world) {
       // three rogue kinds on screen, the graze multiplier visibly raised
       // with a GRAZE floater still up, and a power-up active on the ship
       // (shield ring, twin/spread fire or rapid fire), not at a fixed
-      // second. Late in the run the power-up requirement is dropped so the
+      // second. The first tier also asks for the frame to fill the screen
+      // the way the cover is read (large, at a glance): rogues in both the
+      // left and right thirds, at least three bullets in flight, no rogue
+      // clipped by the HUD, and the ship drawn (not mid invulnerability
+      // blink) — a busy frame clustered in one corner reads as empty.
+      // Later tiers drop the composition asks, then the power-up, so the
       // scene still ends on a varied busy frame rather than the time cap.
       const visible = s.enemies.filter((e) => e.active && e.y > 70);
       const rogues = visible.length;
@@ -229,6 +240,13 @@ export function stageShot(name, world) {
       // still (alpha follows its remaining life), not a ghost of one.
       const grazeShown = s.floaters.some((f) => f.active && f.life >= 0.45 && f.text.startsWith('GRAZE'));
       const powerActive = s.ship.shield || s.ship.weapon !== 0 || s.ship.rapidTimer > 0;
+      const centres = visible.map((e) => e.x + e.width / 2);
+      const spreadWide = centres.some((x) => x < 427) && centres.some((x) => x > 853);
+      // No rogue half-hidden under the HUD bar: every active rogue is either
+      // still fully above it (spawning) or fully below it in the field.
+      const cleanTop = s.enemies.every((e) => !e.active || e.y + e.height <= FIELD.hudHeight || e.y >= 90);
+      const shipDrawn = s.ship.invulnerable === 0;
+      if (s.elapsed > 16 && rogues >= 6 && kinds >= 4 && loot >= 1 && bullets >= 4 && s.multiplier >= 1.4 && grazeShown && powerActive && spreadWide && cleanTop && shipDrawn) break;
       if (s.elapsed > 16 && rogues >= 6 && kinds >= 3 && loot >= 1 && bullets >= 1 && s.multiplier >= 1.4 && grazeShown && powerActive) break;
       if (s.elapsed > 75 && rogues >= 5 && kinds >= 3 && loot >= 1 && s.multiplier >= 1.3) break;
     }
@@ -239,9 +257,13 @@ export function stageShot(name, world) {
       // — a weapon active (twin/spread fire) with the shield up — rather
       // than at the carrier's first appearance. The ship must be drawn
       // (not mid invulnerability blink) and the carrier not mid hit-flash,
-      // so the still shows both sprites in their true colours. Later
-      // fallbacks drop the shield, then the weapon, so the scene still
-      // ends on a carrier frame rather than the time cap.
+      // so the still shows both sprites in their true colours. The first
+      // tier also asks for the graze multiplier visibly raised (×1.4 in
+      // the HUD): the cover and the game-over panel prove risk scoring,
+      // so a carrier frame at ×1.0 reads as if the system switches off
+      // for the boss fight. Later fallbacks ease the multiplier, then
+      // drop the shield, so the scene still ends on a carrier frame
+      // rather than the time cap.
       const visible = s.enemies.filter((e) => e.active && e.y > 70);
       const carrier = visible.find((e) => e.kind === 4);
       if (s.wave >= 5 && carrier) {
@@ -249,8 +271,9 @@ export function stageShot(name, world) {
         const loot = s.shards.filter((e) => e.active).length + s.powers.filter((e) => e.active).length;
         const bullets = s.bullets.filter((b) => b.active).length;
         const framed = carrier.y >= 120 && carrier.y <= 320 && carrier.flash === 0 && s.ship.invulnerable === 0;
-        if (framed && s.ship.weapon !== 0 && s.ship.shield && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
-        if (s.elapsed > 120 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
+        if (framed && s.ship.weapon !== 0 && s.ship.shield && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.4) break;
+        if (s.elapsed > 120 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1 && s.multiplier >= 1.25) break;
+        if (s.elapsed > 180 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
         if (s.elapsed > 200 && carrier.y > 80) break;
       }
     }
