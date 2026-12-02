@@ -53,6 +53,68 @@ function aimPoint(state) {
   return best.ec.x + best.e.vx * travel;
 }
 
+/**
+ * Where to steer to graze the lowest rogue that has not been grazed yet: a point
+ * just beside it, close enough for the near-miss bonus, clear of a collision.
+ * Returns {x, ec} or null when no rogue is worth skimming (carriers are too
+ * wide to skim safely, so they are left to the guns).
+ */
+function grazePoint(state) {
+  const sc = centre(state.ship);
+  let best = null;
+  for (const e of state.enemies) {
+    if (!e.active || e.grazed || e.kind === 4) continue;
+    const ec = centre(e);
+    if (ec.y > sc.y + 10) continue; // already past the ship
+    if (best === null || ec.y > best.ec.y) best = { e, ec };
+  }
+  if (!best) return null;
+  const side = sc.x >= best.ec.x ? 1 : -1;
+  const offset = (state.ship.width + best.e.width) / 2 + 3;
+  const x = Math.max(30, Math.min(FIELD.width - 30, best.ec.x + side * offset));
+  return { x, ec: best.ec };
+}
+
+/** True if steering (dx, dy) would overlap a rogue within the next 0.1 s (no safety margin). */
+function imminentHit(state, dx, dy) {
+  const ship = state.ship;
+  for (let t = SAMPLE; t <= 0.1; t += SAMPLE) {
+    const x = Math.max(6, Math.min(FIELD.width - ship.width - 6, ship.x + dx * SHIP.speed * t));
+    const y = Math.max(SHIP.minY, Math.min(SHIP.maxY, ship.y + dy * SHIP.speed * t));
+    for (const e of state.enemies) {
+      if (!e.active) continue;
+      const ex = e.x + e.vx * t;
+      const ey = e.y + e.vy * t;
+      if (ey + e.height > y && ey < y + ship.height && ex < x + ship.width && ex + e.width > x) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The power-up capsule most worth collecting right now, or null: shield first
+ * (its ring is the clearest proof in a still that power-ups work), then a
+ * weapon the ship does not already carry, then rapid fire, then an extra
+ * life. Capsules still high above the ship's reach are ignored.
+ */
+function powerPoint(state) {
+  const ship = state.ship;
+  const wanted = [];
+  if (!ship.shield) wanted.push('shield');
+  if (ship.weapon === 0) wanted.push('twin', 'spread');
+  if (ship.rapidTimer <= 0) wanted.push('rapid');
+  wanted.push('life');
+  for (const kind of wanted) {
+    let best = null;
+    for (const p of state.powers) {
+      if (!p.active || p.kind !== kind || p.y < 150) continue;
+      if (best === null || p.y > best.y) best = p;
+    }
+    if (best) return { x: best.x + best.width / 2, y: best.y + best.height / 2 };
+  }
+  return null;
+}
+
 /** The lowest collectible worth steering for (power-ups first, then shards), or null. */
 function prizePoint(state) {
   let best = null;
@@ -72,10 +134,48 @@ function prizePoint(state) {
  * Steer like a competent player: among the directions that stay safe for the
  * whole horizon, take the one toward the aim point (or a prize when no rogue
  * is low); if none is safe, take the one hit last. With `careless` set the
- * pilot never dodges — it dies the way a hurried player does.
+ * pilot never dodges — it dies the way a hurried player does. With `grazeMode`
+ * set (the cover and wave scenes) the pilot instead skims the lowest rogue for the
+ * near-miss multiplier while it is close above the ship, the way a player
+ * chasing a high score does, and only breaks off if a hit is imminent.
  */
-function autopilot(state, careless) {
+function autopilot(state, careless, grazeMode) {
   const sc = centre(state.ship);
+  // In the staged action scenes a falling power-up is worth a detour before grazing:
+  // an active shield ring or twin/spread fire is what proves in a still that
+  // the power-up system works, so intercept the capsule unless a hit is
+  // truly imminent.
+  if (grazeMode && !careless) {
+    const power = powerPoint(state);
+    if (power) {
+      const wantedX = power.x > sc.x + 4 ? 1 : power.x < sc.x - 4 ? -1 : 0;
+      const wantedY = power.y < sc.y - 6 ? -1 : power.y > sc.y + 6 ? 1 : 0;
+      if (!imminentHit(state, wantedX, wantedY)) {
+        return { x: wantedX, y: wantedY, fire: true, pointer: null };
+      }
+    }
+  }
+  // Graze only from wave 3 on: the early waves are played for score the
+  // ordinary way, and the denser later waves are where skims can chain.
+  if (grazeMode && !careless && state.wave >= 3) {
+    const graze = grazePoint(state);
+    if (graze) {
+      // Fly up to meet the rogue beside it, holding fire only at close range
+      // so it survives to be skimmed; grazing several rogues in the upper
+      // field in quick succession is what raises the multiplier before it
+      // decays. Break off only on a true imminent overlap, not on the wide
+      // safety margin the ordinary pilot keeps.
+      const wantedX = graze.x > sc.x + 4 ? 1 : graze.x < sc.x - 4 ? -1 : 0;
+      // Fly up to the rogue's height but never ride down with it: it should
+      // descend past the ship, which is the moment the graze registers.
+      const wantedY = graze.ec.y < sc.y - 6 ? -1 : 0;
+      if (!imminentHit(state, wantedX, wantedY)) {
+        return { x: wantedX, y: wantedY, fire: sc.y - graze.ec.y >= 170, pointer: null };
+      }
+      const away = sc.x >= graze.ec.x ? 1 : -1;
+      return { x: away, y: 0, fire: true, pointer: null };
+    }
+  }
   const aim = aimPoint(state);
   const prize = prizePoint(state);
   const targetX = aim !== null ? aim : (prize !== null ? prize : FIELD.width / 2);
@@ -108,20 +208,51 @@ export function stageShot(name, world) {
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : name === 'wave' ? WAVE_SECONDS : PLAY_SECONDS;
   const careless = name === 'end';
+  const grazeMode = name === 'play' || name === 'wave';
   for (let i = 0; i < limit / STEP; i += 1) {
-    if (world.step(STEP, autopilot(world.state, careless), false) & EVENT_OVER) break;
+    if (world.step(STEP, autopilot(world.state, careless, grazeMode), false) & EVENT_OVER) break;
     const s = world.state;
     if (name === 'play') {
-      // The cover must be mid-action: stop at the first busy frame (several rogues
-      // on screen, shards or a power-up falling), not at a fixed second.
-      const rogues = s.enemies.filter((e) => e.active && e.y > 70).length;
+      // The cover must be mid-action, show the risk scoring AND show the
+      // game's variety working: stop at the first busy frame with at least
+      // three rogue kinds on screen, the graze multiplier visibly raised
+      // with a GRAZE floater still up, and a power-up active on the ship
+      // (shield ring, twin/spread fire or rapid fire), not at a fixed
+      // second. Late in the run the power-up requirement is dropped so the
+      // scene still ends on a varied busy frame rather than the time cap.
+      const visible = s.enemies.filter((e) => e.active && e.y > 70);
+      const rogues = visible.length;
+      const kinds = new Set(visible.map((e) => e.kind)).size;
       const loot = s.shards.filter((e) => e.active).length + s.powers.filter((e) => e.active).length;
-      if (s.elapsed > 16 && rogues >= 4 && loot >= 2) break;
+      const bullets = s.bullets.filter((b) => b.active).length;
+      // Fresh enough that the floater is still near full opacity in the
+      // still (alpha follows its remaining life), not a ghost of one.
+      const grazeShown = s.floaters.some((f) => f.active && f.life >= 0.45 && f.text.startsWith('GRAZE'));
+      const powerActive = s.ship.shield || s.ship.weapon !== 0 || s.ship.rapidTimer > 0;
+      if (s.elapsed > 16 && rogues >= 6 && kinds >= 3 && loot >= 1 && bullets >= 1 && s.multiplier >= 1.4 && grazeShown && powerActive) break;
+      if (s.elapsed > 75 && rogues >= 5 && kinds >= 3 && loot >= 1 && s.multiplier >= 1.3) break;
     }
     if (name === 'wave') {
-      // Stop once the carrier has descended into full view below the HUD.
-      const carrier = s.enemies.find((e) => e.active && e.kind === 4);
-      if (s.wave >= 5 && carrier && carrier.y > 80) break;
+      // The wave shot is the carrier fight, staged the way the cover is:
+      // stop with the carrier fully in view below the HUD (not clipped by
+      // it), its escorts around it, and the power-up system visibly working
+      // — a weapon active (twin/spread fire) with the shield up — rather
+      // than at the carrier's first appearance. The ship must be drawn
+      // (not mid invulnerability blink) and the carrier not mid hit-flash,
+      // so the still shows both sprites in their true colours. Later
+      // fallbacks drop the shield, then the weapon, so the scene still
+      // ends on a carrier frame rather than the time cap.
+      const visible = s.enemies.filter((e) => e.active && e.y > 70);
+      const carrier = visible.find((e) => e.kind === 4);
+      if (s.wave >= 5 && carrier) {
+        const kinds = new Set(visible.map((e) => e.kind)).size;
+        const loot = s.shards.filter((e) => e.active).length + s.powers.filter((e) => e.active).length;
+        const bullets = s.bullets.filter((b) => b.active).length;
+        const framed = carrier.y >= 120 && carrier.y <= 320 && carrier.flash === 0 && s.ship.invulnerable === 0;
+        if (framed && s.ship.weapon !== 0 && s.ship.shield && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
+        if (s.elapsed > 120 && framed && s.ship.weapon !== 0 && visible.length >= 4 && kinds >= 3 && bullets >= 4 && loot >= 1) break;
+        if (s.elapsed > 200 && carrier.y > 80) break;
+      }
     }
   }
   const over = world.state.over;

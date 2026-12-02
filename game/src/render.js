@@ -36,8 +36,11 @@ export function createRenderer(canvas) {
   const killsLabel = cachedLabel('ROGUES BROKEN ');
   const grazeLabel = cachedLabel('GRAZES ');
 
-  // A fixed starfield (seeded once here, purely decorative).
+  // A fixed starfield (seeded once here, purely decorative). Two drifting
+  // layers over a still planet give the backdrop its parallax: dust creeps,
+  // stars stream faster, the planet hangs where it is.
   const stars = [];
+  const dust = [];
   let starSeed = 1234567;
   const starRandom = () => {
     starSeed = (starSeed * 1103515245 + 12345) & 0x7fffffff;
@@ -45,6 +48,9 @@ export function createRenderer(canvas) {
   };
   for (let i = 0; i < 130; i += 1) {
     stars.push({ x: starRandom() * FIELD.width, y: starRandom() * FIELD.height, r: 0.6 + starRandom() * 1.7, tw: starRandom() * 6.28 });
+  }
+  for (let i = 0; i < 44; i += 1) {
+    dust.push({ x: starRandom() * FIELD.width, y: starRandom() * FIELD.height, r: 0.8 + starRandom() * 1.1 });
   }
 
   function resize() {
@@ -74,16 +80,66 @@ export function createRenderer(canvas) {
     grad.addColorStop(1, PALETTE.backdrop);
     context.fillStyle = grad;
     context.fillRect(0, 0, FIELD.width, FIELD.height);
-    // Two slow nebula washes for depth.
-    context.globalAlpha = 0.5;
-    context.fillStyle = PALETTE.nebulaA;
+    // Two nebula washes, fading at the edges so they read as gas rather
+    // than flat blobs, kept dim enough that sprites stay the brightest
+    // thing on screen.
+    context.globalAlpha = 0.55;
+    const washA = context.createRadialGradient(300, 190, 40, 300, 190, 340);
+    washA.addColorStop(0, PALETTE.nebulaA);
+    washA.addColorStop(1, 'rgba(0,0,0,0)');
+    context.fillStyle = washA;
     context.beginPath();
     context.ellipse(300, 190, 340, 150, 0.4, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = PALETTE.nebulaB;
+    const washB = context.createRadialGradient(1010, 520, 40, 1010, 520, 380);
+    washB.addColorStop(0, PALETTE.nebulaB);
+    washB.addColorStop(1, 'rgba(0,0,0,0)');
+    context.fillStyle = washB;
     context.beginPath();
     context.ellipse(1010, 520, 380, 170, -0.3, 0, Math.PI * 2);
     context.fill();
+    context.globalAlpha = 1;
+    // The still layer: a banded planet and its moon, muted so the eye
+    // stays on the nearest rogue.
+    context.save();
+    context.beginPath();
+    context.arc(1095, 148, 88, 0, Math.PI * 2);
+    context.clip();
+    context.fillStyle = '#1c2f5e';
+    context.fillRect(1007, 60, 176, 176);
+    context.fillStyle = '#243a72';
+    context.fillRect(1007, 108, 176, 18);
+    context.fillRect(1007, 162, 176, 12);
+    context.fillStyle = '#16244a';
+    context.fillRect(1007, 138, 176, 10);
+    context.fillStyle = 'rgba(5,7,15,0.55)';
+    context.beginPath();
+    context.arc(1132, 132, 82, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    context.strokeStyle = 'rgba(93,130,199,0.5)';
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(1095, 148, 88, Math.PI * 1.15, Math.PI * 1.85);
+    context.stroke();
+    context.fillStyle = '#2e3d5c';
+    context.beginPath();
+    context.arc(176, 566, 25, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#24324e';
+    context.beginPath();
+    context.arc(168, 558, 6, 0, Math.PI * 2);
+    context.arc(186, 576, 4, 0, Math.PI * 2);
+    context.fill();
+    // The creeping layer: dim dust between the planet and the stars.
+    context.fillStyle = PALETTE.muted;
+    for (const d of dust) {
+      const driftY = (d.y + elapsed * 6) % FIELD.height;
+      context.globalAlpha = 0.22;
+      context.beginPath();
+      context.arc(d.x, driftY, d.r, 0, Math.PI * 2);
+      context.fill();
+    }
     context.globalAlpha = 1;
     for (const s of stars) {
       const driftY = (s.y + elapsed * 12 * s.r) % FIELD.height;
@@ -94,6 +150,27 @@ export function createRenderer(canvas) {
       context.fill();
     }
     context.globalAlpha = 1;
+    // A shooting star every few seconds, placed by a hash of its cycle so
+    // the same elapsed time always draws the same streak.
+    const cycle = Math.floor(elapsed / 7);
+    const phase = elapsed - cycle * 7;
+    if (phase < 0.7) {
+      let hash = (cycle * 7919 + 13) & 0x7fffffff;
+      const next = () => {
+        hash = (hash * 1103515245 + 12345) & 0x7fffffff;
+        return hash / 0x7fffffff;
+      };
+      const headX = 240 + next() * 800 - phase * 260;
+      const headY = 90 + next() * 260 + phase * 150;
+      context.strokeStyle = PALETTE.star;
+      context.lineWidth = 2;
+      context.globalAlpha = (1 - phase / 0.7) * 0.75;
+      context.beginPath();
+      context.moveTo(headX, headY);
+      context.lineTo(headX + 84, headY - 48);
+      context.stroke();
+      context.globalAlpha = 1;
+    }
   }
 
   function drawShip(ship, elapsed) {
@@ -121,6 +198,9 @@ export function createRenderer(canvas) {
     context.lineTo(cx - 9, ship.y + 20);
     context.closePath();
     context.fill();
+    context.strokeStyle = PALETTE.shipDark;
+    context.lineWidth = 2;
+    context.stroke();
     context.fillStyle = PALETTE.shipDark;
     context.beginPath();
     context.ellipse(cx, cy - 2, 6, 11, 0, 0, Math.PI * 2);
@@ -152,6 +232,9 @@ export function createRenderer(canvas) {
       }
       context.closePath();
       context.fill();
+      context.strokeStyle = '#3d2b1a';
+      context.lineWidth = 2;
+      context.stroke();
     } else if (e.kind === KIND_WEAVER) {
       context.fillStyle = flash ? '#ffffff' : PALETTE.weaver;
       context.beginPath();
@@ -161,6 +244,9 @@ export function createRenderer(canvas) {
       context.lineTo(e.x, cy);
       context.closePath();
       context.fill();
+      context.strokeStyle = '#7a145f';
+      context.lineWidth = 2;
+      context.stroke();
       context.fillStyle = '#ffffff';
       context.beginPath();
       context.arc(cx, cy, 4, 0, Math.PI * 2);
@@ -180,6 +266,9 @@ export function createRenderer(canvas) {
       context.lineTo(e.x + e.width, e.y + 8);
       context.closePath();
       context.fill();
+      context.strokeStyle = '#8a3d14';
+      context.lineWidth = 2;
+      context.stroke();
       context.fillStyle = '#fff3e0';
       context.beginPath();
       context.arc(cx, e.y + 16, 6, 0, Math.PI * 2);
@@ -189,6 +278,9 @@ export function createRenderer(canvas) {
       context.beginPath();
       context.arc(cx, cy, e.width / 2, 0, Math.PI * 2);
       context.fill();
+      context.strokeStyle = '#4a3d99';
+      context.lineWidth = 3;
+      context.stroke();
       context.strokeStyle = '#4a3d99';
       context.lineWidth = 3;
       context.beginPath();
@@ -210,6 +302,9 @@ export function createRenderer(canvas) {
       context.lineTo(e.x, cy);
       context.closePath();
       context.fill();
+      context.strokeStyle = '#7a1f2b';
+      context.lineWidth = 3;
+      context.stroke();
       context.fillStyle = '#7a1f2b';
       context.fillRect(e.x + 30, cy - 12, e.width - 60, 24);
       context.fillStyle = PALETTE.gold;

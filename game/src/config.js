@@ -58,7 +58,7 @@ export const POWER = {
   dropChance: 0.09, // from ordinary rogues; carriers always drop one
 };
 
-export const GRAZE = { radius: 30, points: 5, multiplierStep: 0.1, multiplierMax: 8, decayPerSecond: 0.12 };
+export const GRAZE = { radius: 30, points: 5, multiplierStep: 0.25, multiplierMax: 8, decayPerSecond: 0.08 };
 
 export const POOL = { enemies: 48, bullets: 96, shards: 64, powers: 12, particles: 160 };
 
